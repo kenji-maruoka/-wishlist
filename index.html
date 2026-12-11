@@ -29,6 +29,10 @@ label{display:block;font-weight:bold;margin-bottom:12px}
 input,textarea{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit}
 input[type=date],input[type=datetime-local]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;min-height:48px}
 input::-webkit-date-and-time-value{text-align:left;margin:0}
+.item{display:flow-root}
+.thumb img{float:left;width:72px;height:72px;margin-right:12px;object-fit:contain;background:#fff;border-radius:8px}
+.photo img{display:block;width:100%;max-height:260px;object-fit:contain;background:#fff;border-radius:10px;margin-bottom:16px}
+[hidden]{display:none!important}
 .check{display:flex;gap:10px;align-items:center;margin:0}
 .check input{width:22px;height:22px;margin:0;accent-color:var(--accent)}
 fieldset{border:0;margin:14px 0 0;padding:0}
@@ -61,6 +65,7 @@ function list(){
   const rows=[...items].sort((a,b)=>b.wantedAt.localeCompare(a.wantedAt)).map(i=>`
     <a class="item" href="#item-${i.id}">
       ${i.bought?'<span class="badge">購入済み</span>':''}
+      <span class="thumb" data-img="${i.id}">${picture(i)}</span>
       <small>${day(i.wantedAt)}</small><b>${esc(i.name)}</b><span class="price">${yen(i.price)}</span>
     </a>`).join('');
   app.innerHTML=`<h1>ほしいものリスト</h1>
@@ -78,6 +83,25 @@ function list(){
   document.getElementById('exp').onclick=exportData;
   document.getElementById('imp').onclick=()=>file.click();
   file.onchange=()=>importData(file.files[0]);
+}
+
+const isWeb=u=>/^https?:\/\//i.test(u||'');
+const picture=i=>isWeb(i.image)?`<img src="${esc(i.image)}" alt="${esc(i.name)}の画像" referrerpolicy="no-referrer" onerror="this.remove()">`:'';
+
+const tried=new Set();
+async function fillImage({id,url}){
+  if(!canSave || tried.has(id+url)) return;
+  tried.add(id+url);
+  try{
+    const res=await fetch('/api/image?url='+encodeURIComponent(url));
+    if(!res.ok) return;
+    const {image}=await res.json();
+    const next=items.map(i=>i.id===id&&i.url===url?{...i,image}:i);
+    localStorage.setItem(KEY,JSON.stringify(next));
+    items=next;
+    const item=items.find(i=>i.id===id), box=document.querySelector(`[data-img="${id}"]`);
+    if(box&&item) box.innerHTML=picture(item);
+  }catch(e){ /* 画像がなくても記録はそのまま使える */ }
 }
 
 const say=t=>{document.getElementById('msg').textContent=t;};
@@ -105,6 +129,7 @@ const isPrice=n=>Number.isFinite(n)&&n>=0;
 const isText=(...v)=>v.every(x=>typeof x==='string');
 const isItem=i=>!!i && isText(i.id,i.wantedAt,i.name,i.url,i.reason) &&
   /^[a-z0-9]+$/.test(i.id) && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(i.wantedAt) && isPrice(i.price) &&
+  (i.image===undefined || isText(i.image)) &&
   (i.bought===null || (!!i.bought && isText(i.bought.date,i.bought.shop) && isPrice(i.bought.price)));
 
 async function importData(f){
@@ -131,6 +156,7 @@ function detail(item){
   app.innerHTML=`<a class="back" href="#">‹ 一覧へ戻る</a>
   <h1>${item?'商品の詳細':'ほしいものを登録'}</h1>
   <form id="f">
+    ${item?`<div class="photo" data-img="${item.id}">${picture(item)}</div>`:''}
     <div class="box">
       <label>ほしいと思った日時<input type="datetime-local" name="wantedAt" required value="${esc(v.wantedAt)}"></label>
       <label>商品名<input name="name" required pattern=".*\\S.*" value="${esc(v.name)}"></label>
@@ -162,6 +188,9 @@ function detail(item){
       url:el.url.value.trim(), reason:el.reason.value.trim(),
       bought:el.isBought.checked?{date:el.boughtOn.value,shop:el.shop.value.trim(),price:Number(el.paid.value)}:null
     };
+    const old=items.find(i=>i.id===record.id);
+    if(old && old.url===record.url && old.image) record.image=old.image;
+    tried.delete(record.id+record.url);
     const next=item?items.map(i=>i.id===item.id?record:i):[...items,record];
     try{
       if(!canSave) throw 0;
@@ -179,6 +208,7 @@ function route(){
   const item=items.find(i=>'item-'+i.id===h);
   if(h==='new') detail(); else if(item) detail(item); else list();
   scrollTo(0,0);
+  items.filter(i=>isWeb(i.url)&&i.image===undefined).forEach(fillImage);
 }
 addEventListener('hashchange',route);
 route();

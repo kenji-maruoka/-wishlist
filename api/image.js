@@ -23,7 +23,8 @@ async function getPage(start) {
     });
     const next = res.headers.get('location');
     if (res.status >= 300 && res.status < 400 && next) { url = new URL(next, url); continue; }
-    if (!res.ok || !res.headers.get('content-type')?.includes('text/html')) throw new Error('not a page');
+    if (!res.ok) throw new Error('site returned ' + res.status);
+    if (!res.headers.get('content-type')?.includes('text/html')) throw new Error('not a page');
     const chunks = [];
     let size = 0;
     for await (const chunk of res.body) {
@@ -39,8 +40,8 @@ function findImage(html) {
   for (const [tag] of html.matchAll(/<(?:meta|link)\b[^>]*>/gi)) {
     const attr = {};
     for (const m of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attr[m[1].toLowerCase()] = m[2] ?? m[3];
-    const key = (attr.property || attr.name || attr.rel || '').toLowerCase();
-    if (['og:image', 'og:image:secure_url', 'twitter:image'].includes(key) && attr.content) return attr.content;
+    const key = (attr.property || attr.name || attr.itemprop || attr.rel || '').toLowerCase();
+    if (['og:image', 'og:image:secure_url', 'twitter:image', 'image'].includes(key) && attr.content) return attr.content;
     if (key === 'image_src' && attr.href) return attr.href;
   }
   // Amazon向け
@@ -50,14 +51,14 @@ function findImage(html) {
 export default {
   async fetch(request) {
     const site = request.headers.get('sec-fetch-site');
-    if (site && site !== 'same-origin') return new Response('forbidden', { status: 403 });
+    if (site && !['same-origin', 'none'].includes(site)) return new Response('forbidden', { status: 403 });
     try {
       const { html, url } = await getPage(new URL(request.url).searchParams.get('url'));
       const found = findImage(html);
       const image = found ? new URL(found.replaceAll('&amp;', '&'), url).href : '';
       return Response.json({ image }, { headers: { 'cache-control': 's-maxage=86400' } });
-    } catch {
-      return Response.json({ image: '' }, { status: 502 });
+    } catch (e) {
+      return Response.json({ image: '', error: String(e.message) }, { status: 502 });
     }
   },
 };

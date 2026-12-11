@@ -33,6 +33,10 @@ input::-webkit-date-and-time-value{text-align:left;margin:0}
 .thumb img{float:left;width:72px;height:72px;margin-right:12px;object-fit:contain;background:#fff;border-radius:8px}
 .photo img{display:block;width:100%;max-height:260px;object-fit:contain;background:#fff;border-radius:10px;margin-bottom:16px}
 [hidden]{display:none!important}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tab{flex:1;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+.tab[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:bold}
+.badge.todo{border-color:var(--accent);color:var(--ink)}
 .check{display:flex;gap:10px;align-items:center;margin:0}
 .check input{width:22px;height:22px;margin:0;accent-color:var(--accent)}
 fieldset{border:0;margin:14px 0 0;padding:0}
@@ -45,7 +49,7 @@ a{color:inherit}
 <main id="app"></main>
 <script>
 const KEY='hoshiiList.v1', app=document.getElementById('app');
-let items=[], canSave=true, loadError='', notice='';
+let items=[], canSave=true, loadError='', notice='', filter='all';
 try{
   const data=JSON.parse(localStorage.getItem(KEY)||'[]');
   if(!Array.isArray(data)) throw 0;
@@ -61,17 +65,22 @@ const now=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOStr
 const day=s=>s.slice(0,10).replaceAll('-','/');
 
 function list(){
-  const total=items.reduce((sum,i)=>sum+i.price,0);
-  const rows=[...items].sort((a,b)=>b.wantedAt.localeCompare(a.wantedAt)).map(i=>`
+  const unbought=items.filter(i=>!i.bought);
+  const total=unbought.reduce((sum,i)=>sum+i.price,0);
+  const shown=filter==='all'?items:items.filter(i=>!!i.bought===(filter==='bought'));
+  const tabs=[['all','すべて'],['unbought','未購入'],['bought','購入済み']].map(([k,t])=>
+    `<button class="tab" data-filter="${k}" aria-pressed="${filter===k}">${t}</button>`).join('');
+  const rows=[...shown].sort((a,b)=>b.wantedAt.localeCompare(a.wantedAt)).map(i=>`
     <a class="item" href="#item-${i.id}">
-      ${i.bought?'<span class="badge">購入済み</span>':''}
+      <span class="badge ${i.bought?'':'todo'}">${i.bought?'購入済み':'未購入'}</span>
       <span class="thumb" data-img="${i.id}">${picture(i)}</span>
       <small>${day(i.wantedAt)}</small><b>${esc(i.name)}</b><span class="price">${yen(i.price)}</span>
     </a>`).join('');
   app.innerHTML=`<h1>ほしいものリスト</h1>
     <p>${loadError}</p>
-    <div class="box total">合計金額（${items.length}件）<strong>${yen(total)}</strong></div>
-    ${rows||'<p>まだ何もありません。ほしいと思ったら、すぐ下のボタンで記録しましょう。</p>'}
+    <div class="box total">未購入の合計金額（${unbought.length}件）<strong>${yen(total)}</strong></div>
+    <div class="tabs">${tabs}</div>
+    ${rows||(items.length?'<p>該当する商品はありません。</p>':'<p>まだ何もありません。ほしいと思ったら、すぐ下のボタンで記録しましょう。</p>')}
     <h2>バックアップ</h2>
     <button class="btn sub" id="exp">バックアップを書き出す</button>
     <button class="btn sub" id="imp">バックアップから読み込む</button>
@@ -79,6 +88,12 @@ function list(){
     <p id="msg" role="status">${esc(notice)}</p>
     <a class="btn add" href="#new">＋ ほしいものを登録</a>`;
   notice='';
+  app.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+    const y=scrollY;
+    filter=t.dataset.filter;
+    list();
+    scrollTo(0,y);
+  });
   const file=document.getElementById('file');
   document.getElementById('exp').onclick=exportData;
   document.getElementById('imp').onclick=()=>file.click();

@@ -86,7 +86,27 @@ function list(){
 }
 
 const isWeb=u=>/^https?:\/\//i.test(u||'');
-const picture=i=>isWeb(i.image)?`<img src="${esc(i.image)}" alt="${esc(i.name)}の画像" referrerpolicy="no-referrer" onerror="this.remove()">`:'';
+const isPhoto=p=>/^data:image\/jpeg;base64,/.test(p||'');
+// 保存容量を節約するため、長辺600pxのJPEGに縮小する
+async function shrink(file){
+  const src=URL.createObjectURL(file);
+  try{
+    const img=new Image();
+    img.src=src;
+    await img.decode();
+    const r=Math.min(1,600/Math.max(img.naturalWidth,img.naturalHeight));
+    const c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(img.naturalWidth*r));
+    c.height=Math.max(1,Math.round(img.naturalHeight*r));
+    const g=c.getContext('2d');
+    g.fillStyle='#fff';
+    g.fillRect(0,0,c.width,c.height);
+    g.drawImage(img,0,0,c.width,c.height);
+    return c.toDataURL('image/jpeg',0.7);
+  }finally{ URL.revokeObjectURL(src); }
+}
+
+const picture=i=>isPhoto(i.photo)||isWeb(i.image)?`<img src="${esc(isPhoto(i.photo)?i.photo:i.image)}" alt="${esc(i.name)}の画像" referrerpolicy="no-referrer" onerror="this.remove()">`:'';
 
 const tried=new Set();
 async function fillImage({id,url}){
@@ -130,6 +150,7 @@ const isText=(...v)=>v.every(x=>typeof x==='string');
 const isItem=i=>!!i && isText(i.id,i.wantedAt,i.name,i.url,i.reason) &&
   /^[a-z0-9]+$/.test(i.id) && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(i.wantedAt) && isPrice(i.price) &&
   (i.image===undefined || isText(i.image)) &&
+  (i.photo===undefined || isPhoto(i.photo)) &&
   (i.bought===null || (!!i.bought && isText(i.bought.date,i.bought.shop) && isPrice(i.bought.price)));
 
 async function importData(f){
@@ -145,7 +166,7 @@ async function importData(f){
     items=next;
     notice=data.length+'件を読み込みました。';
   }catch(e){
-    notice='読み込めませんでした。このアプリで書き出したファイルを選んでください。';
+    notice='読み込めませんでした。このアプリで書き出したファイルか、保存容量を確認してください。';
   }
   route();
 }
@@ -156,13 +177,15 @@ function detail(item){
   app.innerHTML=`<a class="back" href="#">‹ 一覧へ戻る</a>
   <h1>${item?'商品の詳細':'ほしいものを登録'}</h1>
   <form id="f">
-    ${item?`<div class="photo" data-img="${item.id}">${picture(item)}</div>`:''}
+    <div class="photo" data-img="${item?item.id:'new'}">${picture(v)}</div>
     <div class="box">
       <label>ほしいと思った日時<input type="datetime-local" name="wantedAt" required value="${esc(v.wantedAt)}"></label>
       <label>商品名<input name="name" required pattern=".*\\S.*" value="${esc(v.name)}"></label>
       <label>値段（円）<input type="number" name="price" min="0" step="1" inputmode="numeric" required value="${esc(v.price)}"></label>
       <label>商品URL（任意）<input type="url" name="url" value="${esc(v.url)}"></label>
       ${url?`<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">商品ページを開く</a></p>`:''}
+      <label>商品の写真・スクショ（任意）<input type="file" id="photo" accept="image/*"></label>
+      <button type="button" class="btn sub" id="nophoto" ${v.photo?'':'hidden'}>添付した画像を外す</button>
       <label>ほしいと思った理由<textarea name="reason" rows="3">${esc(v.reason)}</textarea></label>
     </div>
     <div class="box">
@@ -180,6 +203,25 @@ function detail(item){
   const toggle=()=>{buy.hidden=buy.disabled=!el.isBought.checked;};
   toggle();
   el.isBought.onchange=()=>{ if(!el.paid.value) el.paid.value=el.price.value; toggle(); };
+  let photo=v.photo||'';
+  const pick=document.getElementById('photo'), off=document.getElementById('nophoto'), save=f.querySelector('button:not([type])');
+  const preview=()=>{
+    f.querySelector('.photo').innerHTML=picture({...(items.find(i=>i.id===v.id)||v),photo});
+    off.hidden=!photo;
+  };
+  pick.onchange=async()=>{
+    if(!pick.files[0]) return;
+    save.disabled=true;
+    try{
+      photo=await shrink(pick.files[0]);
+      document.getElementById('msg').textContent='';
+      preview();
+    }catch(err){
+      document.getElementById('msg').textContent='この画像は読み込めませんでした。別の画像を選んでください。';
+    }
+    save.disabled=false;
+  };
+  off.onclick=()=>{ photo=''; pick.value=''; preview(); };
   f.onsubmit=e=>{
     e.preventDefault();
     const record={
@@ -188,6 +230,7 @@ function detail(item){
       url:el.url.value.trim(), reason:el.reason.value.trim(),
       bought:el.isBought.checked?{date:el.boughtOn.value,shop:el.shop.value.trim(),price:Number(el.paid.value)}:null
     };
+    if(photo) record.photo=photo;
     const old=items.find(i=>i.id===record.id);
     if(old && old.url===record.url && old.image) record.image=old.image;
     tried.delete(record.id+record.url);
@@ -198,7 +241,7 @@ function detail(item){
       items=next;
       location.hash='';
     }catch(err){
-      document.getElementById('msg').textContent='保存できませんでした。ダウンロードしたファイルを、通常モードのブラウザで開いてください。';
+      document.getElementById('msg').textContent='保存できませんでした。保存容量がいっぱいの可能性があります。バックアップを書き出してから、添付画像を減らしてください。';
     }
   };
 }
@@ -208,7 +251,7 @@ function route(){
   const item=items.find(i=>'item-'+i.id===h);
   if(h==='new') detail(); else if(item) detail(item); else list();
   scrollTo(0,0);
-  items.filter(i=>isWeb(i.url)&&i.image===undefined).forEach(fillImage);
+  items.filter(i=>isWeb(i.url)&&!i.photo&&i.image===undefined).forEach(fillImage);
 }
 addEventListener('hashchange',route);
 route();

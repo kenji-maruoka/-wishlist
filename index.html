@@ -41,6 +41,10 @@ input::-webkit-date-and-time-value{text-align:left;margin:0}
 .sort select{min-width:0;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit}
 #sortKey{flex:2}
 #sortDir{flex:1}
+.danger{color:#d92d20}
+#del{margin-top:24px}
+.btn:disabled{opacity:.45;cursor:default}
+@media (prefers-color-scheme:dark){.danger{color:#ff8a80}}
 .check{display:flex;gap:10px;align-items:center;margin:0}
 .check input{width:22px;height:22px;margin:0;accent-color:var(--accent)}
 fieldset{border:0;margin:14px 0 0;padding:0}
@@ -100,6 +104,9 @@ function list(){
     <button class="btn sub" id="imp">バックアップから読み込む</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
     <p id="msg" role="status">${esc(notice)}</p>
+    <h2>一括削除</h2>
+    <button class="btn sub danger" id="delBought" ${items.some(i=>i.bought)?'':'disabled'}>購入済みの商品を削除（${items.filter(i=>i.bought).length}件）</button>
+    <button class="btn sub danger" id="delAll" ${items.length?'':'disabled'}>すべての商品を削除（${items.length}件）</button>
     <a class="btn add" href="#new">＋ ほしいものを登録</a>`;
   notice='';
   app.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
@@ -114,6 +121,23 @@ function list(){
     list();
     scrollTo(0,y);
   };
+  const removeWhere=(match,label)=>{
+    const count=items.filter(match).length;
+    if(!confirm(label+count+'件を削除します。元に戻せません。必要な場合は、先にバックアップを書き出してください。削除しますか？')) return;
+    const next=items.filter(i=>!match(i));
+    try{
+      if(!canSave) throw 0;
+      localStorage.setItem(KEY,JSON.stringify(next));
+      items=next;
+      notice=count+'件を削除しました。';
+    }catch(err){
+      notice='削除できませんでした。';
+    }
+    list();
+    scrollTo(0,document.body.scrollHeight);
+  };
+  document.getElementById('delBought').onclick=()=>removeWhere(i=>!!i.bought,'購入済みの商品');
+  document.getElementById('delAll').onclick=()=>removeWhere(()=>true,'すべての商品');
   const file=document.getElementById('file');
   document.getElementById('exp').onclick=exportData;
   document.getElementById('imp').onclick=()=>file.click();
@@ -233,6 +257,7 @@ function detail(item){
     </div>
     <p id="msg" role="alert">${loadError}</p>
     <button class="btn">保存する</button>
+    ${item?'<button type="button" class="btn sub danger" id="del">この商品を削除する</button>':''}
   </form>`;
   const f=document.getElementById('f'), buy=document.getElementById('buy'), el=f.elements;
   const toggle=()=>{buy.hidden=buy.disabled=!el.isBought.checked;};
@@ -257,6 +282,18 @@ function detail(item){
     save.disabled=false;
   };
   off.onclick=()=>{ photo=''; pick.value=''; preview(); };
+  if(item) document.getElementById('del').onclick=()=>{
+    if(!confirm('「'+item.name+'」を削除します。元に戻せません。よろしいですか？')) return;
+    const next=items.filter(i=>i.id!==item.id);
+    try{
+      if(!canSave) throw 0;
+      localStorage.setItem(KEY,JSON.stringify(next));
+      items=next;
+      location.hash='';
+    }catch(err){
+      document.getElementById('msg').textContent='削除できませんでした。';
+    }
+  };
   f.onsubmit=e=>{
     e.preventDefault();
     const record={

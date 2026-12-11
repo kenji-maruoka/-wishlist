@@ -52,6 +52,8 @@ label.item{font-weight:normal;cursor:pointer}
 .bar{display:flex;gap:8px}
 .bar .btn{margin:0;flex:1}
 .del{background:#d92d20;border-color:#d92d20}
+.pager{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.pager .btn{flex:1;margin:0}
 .check{display:flex;gap:10px;align-items:center;margin:0}
 .check input{width:22px;height:22px;margin:0;accent-color:var(--accent)}
 fieldset{border:0;margin:14px 0 0;padding:0}
@@ -79,19 +81,32 @@ const yen=n=>'¥'+Number(n).toLocaleString('ja-JP');
 const now=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
 const day=s=>s.slice(0,10).replaceAll('-','/');
 
-function list(){
-  const unbought=items.filter(i=>!i.bought);
-  const total=unbought.reduce((sum,i)=>sum+i.price,0);
-  const shown=filter==='all'?items:items.filter(i=>!!i.bought===(filter==='bought'));
-  const tabs=[['all','すべて'],['unbought','未購入'],['bought','購入済み']].map(([k,t])=>
-    `<button class="tab" data-filter="${k}" aria-pressed="${filter===k}">${t}</button>`).join('');
+const filtered=()=>filter==='all'?items:items.filter(i=>!!i.bought===(filter==='bought'));
+function sorted(list){
   const compare={
     created:(a,b)=>a.id.length-b.id.length||(a.id<b.id?-1:a.id>b.id?1:0), // IDは登録時刻
     wanted:(a,b)=>a.wantedAt.localeCompare(b.wantedAt),
     name:(a,b)=>a.name.localeCompare(b.name,'ja',{numeric:true})
   }[sortKey];
+  return [...list].sort((a,b)=>sortDir==='asc'?compare(a,b):compare(b,a));
+}
+
+function pager(item){
+  let seq=sorted(filtered());
+  if(!seq.some(i=>i.id===item.id)) seq=sorted(items); // 絞り込みから外れた場合は全件
+  const n=seq.findIndex(i=>i.id===item.id);
+  const link=(i,text)=>i?`<a class="btn sub" href="#item-${i.id}">${text}</a>`:`<button type="button" class="btn sub" disabled>${text}</button>`;
+  return `<nav class="pager">${link(seq[n-1],'‹ 前の商品')}<span>${n+1} / ${seq.length}</span>${link(seq[n+1],'次の商品 ›')}</nav>`;
+}
+
+function list(){
+  const unbought=items.filter(i=>!i.bought);
+  const total=unbought.reduce((sum,i)=>sum+i.price,0);
+  const shown=filtered();
+  const tabs=[['all','すべて'],['unbought','未購入'],['bought','購入済み']].map(([k,t])=>
+    `<button class="tab" data-filter="${k}" aria-pressed="${filter===k}">${t}</button>`).join('');
   const options=(list,now)=>list.map(([k,t])=>`<option value="${k}" ${k===now?'selected':''}>${t}</option>`).join('');
-  const rows=[...shown].sort((a,b)=>sortDir==='asc'?compare(a,b):compare(b,a)).map(i=>`
+  const rows=sorted(shown).map(i=>`
     <${selecting?'label':'a href="#item-'+i.id+'"'} class="item">
       ${selecting?`<input type="checkbox" class="pick" value="${i.id}" ${selected.has(i.id)?'checked':''}>`:''}
       <span class="badge ${i.bought?'':'todo'}">${i.bought?'購入済み':'未購入'}</span>
@@ -262,6 +277,7 @@ function detail(item){
   const v=item||{wantedAt:now()}, b=v.bought;
   const url=/^https?:\/\//i.test(v.url||'')?v.url:'';
   app.innerHTML=`<a class="back" href="#">‹ 一覧へ戻る</a>
+  ${item?pager(item):''}
   <h1>${item?'商品の詳細':'ほしいものを登録'}</h1>
   <form id="f">
     <div class="photo" data-img="${item?item.id:'new'}">${picture(v)}</div>
@@ -322,6 +338,13 @@ function detail(item){
       document.getElementById('msg').textContent='削除できませんでした。';
     }
   };
+  let dirty=false;
+  f.addEventListener('input',()=>{dirty=true;});
+  f.addEventListener('change',()=>{dirty=true;});
+  off.addEventListener('click',()=>{dirty=true;});
+  app.querySelectorAll('.pager a').forEach(a=>a.onclick=e=>{
+    if(dirty && !confirm('保存していない変更があります。破棄して移動しますか？')) e.preventDefault();
+  });
   f.onsubmit=e=>{
     e.preventDefault();
     const record={

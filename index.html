@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ほしいものリスト</title>
+<style>
+:root{color-scheme:light;--bg:#f7f7f8;--card:#fff;--ink:#1f2328;--sub:#656d76;--line:#d8dce1;--accent:#2563eb}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#15171a;--card:#1f2226;--ink:#eceef0;--sub:#9aa2ab;--line:#383d44;--accent:#3b74e8}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:20px 16px 110px}
+h1{font-size:20px;margin:0 0 12px}
+h2{font-size:15px;margin:32px 0 8px}
+.box,.item{background:var(--card);border:1px solid var(--line);border-radius:10px}
+.total{padding:14px 16px;margin-bottom:16px}
+.total strong{display:block;font-size:30px;line-height:1.3;overflow-wrap:anywhere}
+.item{display:block;color:inherit;text-decoration:none;padding:12px 16px;margin-bottom:10px;overflow-wrap:anywhere}
+.item b{display:block}
+.price{font-size:18px}
+.badge{float:right;border:1px solid var(--line);border-radius:99px;padding:0 10px;font-size:12px;color:var(--sub)}
+small{display:block;color:var(--sub)}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:0 16px;border:1px solid var(--accent);border-radius:10px;background:var(--accent);color:#fff;font:inherit;font-weight:bold;text-decoration:none;cursor:pointer}
+.sub{background:var(--card);color:var(--ink);border-color:var(--line);margin-bottom:10px}
+.add{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:16px;right:16px;max-width:448px;margin:auto;width:auto}
+.back{display:inline-block;color:inherit;margin-bottom:10px}
+.box{padding:16px;margin-bottom:16px}
+label{display:block;font-weight:bold;margin-bottom:12px}
+input,textarea{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit}
+.check{display:flex;gap:10px;align-items:center;margin:0}
+.check input{width:22px;height:22px;margin:0;accent-color:var(--accent)}
+fieldset{border:0;margin:14px 0 0;padding:0}
+a{color:inherit}
+#msg{font-weight:bold}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const KEY='hoshiiList.v1', app=document.getElementById('app');
+let items=[], canSave=true, loadError='', notice='';
+try{
+  const data=JSON.parse(localStorage.getItem(KEY)||'[]');
+  if(!Array.isArray(data)) throw 0;
+  items=data;
+}catch(e){
+  canSave=false;
+  loadError='保存データを読み込めません。ファイルをダウンロードして、ブラウザで開き直してください。';
+}
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const yen=n=>'¥'+Number(n).toLocaleString('ja-JP');
+const now=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
+const day=s=>s.slice(0,10).replaceAll('-','/');
+
+function list(){
+  const total=items.reduce((sum,i)=>sum+i.price,0);
+  const rows=[...items].sort((a,b)=>b.wantedAt.localeCompare(a.wantedAt)).map(i=>`
+    <a class="item" href="#item-${i.id}">
+      ${i.bought?'<span class="badge">購入済み</span>':''}
+      <small>${day(i.wantedAt)}</small><b>${esc(i.name)}</b><span class="price">${yen(i.price)}</span>
+    </a>`).join('');
+  app.innerHTML=`<h1>ほしいものリスト</h1>
+    <p>${loadError}</p>
+    <div class="box total">合計金額（${items.length}件）<strong>${yen(total)}</strong></div>
+    ${rows||'<p>まだ何もありません。ほしいと思ったら、すぐ下のボタンで記録しましょう。</p>'}
+    <h2>バックアップ</h2>
+    <button class="btn sub" id="exp">バックアップを書き出す</button>
+    <button class="btn sub" id="imp">バックアップから読み込む</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+    <p id="msg" role="status">${esc(notice)}</p>
+    <a class="btn add" href="#new">＋ ほしいものを登録</a>`;
+  notice='';
+  const file=document.getElementById('file');
+  document.getElementById('exp').onclick=exportData;
+  document.getElementById('imp').onclick=()=>file.click();
+  file.onchange=()=>importData(file.files[0]);
+}
+
+const say=t=>{document.getElementById('msg').textContent=t;};
+
+async function exportData(){
+  if(!canSave) return say('保存データを読み込めないため、書き出せません。');
+  const name='hoshii-backup-'+now().slice(0,10)+'.json';
+  const json=JSON.stringify(items,null,2);
+  const shared=new File([json],name,{type:'application/json'});
+  if(matchMedia('(pointer:coarse)').matches && navigator.canShare?.({files:[shared]})){
+    try{ await navigator.share({files:[shared]}); return; }
+    catch(e){ if(e.name==='AbortError') return; }
+  }
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(shared);
+  a.download=name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+  say(name+' を書き出しました。');
+}
+
+const isPrice=n=>Number.isFinite(n)&&n>=0;
+const isText=(...v)=>v.every(x=>typeof x==='string');
+const isItem=i=>!!i && isText(i.id,i.wantedAt,i.name,i.url,i.reason) &&
+  /^[a-z0-9]+$/.test(i.id) && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(i.wantedAt) && isPrice(i.price) &&
+  (i.bought===null || (!!i.bought && isText(i.bought.date,i.bought.shop) && isPrice(i.bought.price)));
+
+async function importData(f){
+  if(!f) return;
+  try{
+    if(!canSave) throw 0;
+    const data=JSON.parse(await f.text());
+    if(!Array.isArray(data)||!data.every(isItem)) throw 0;
+    if(!confirm(data.length+'件を読み込みます。同じ商品はバックアップの内容で上書きされます。よろしいですか？')) return route();
+    const map=new Map([...items,...data].map(i=>[i.id,i]));
+    const next=[...map.values()];
+    localStorage.setItem(KEY,JSON.stringify(next));
+    items=next;
+    notice=data.length+'件を読み込みました。';
+  }catch(e){
+    notice='読み込めませんでした。このアプリで書き出したファイルを選んでください。';
+  }
+  route();
+}
+
+function detail(item){
+  const v=item||{wantedAt:now()}, b=v.bought;
+  const url=/^https?:\/\//i.test(v.url||'')?v.url:'';
+  app.innerHTML=`<a class="back" href="#">‹ 一覧へ戻る</a>
+  <h1>${item?'商品の詳細':'ほしいものを登録'}</h1>
+  <form id="f">
+    <div class="box">
+      <label>ほしいと思った日時<input type="datetime-local" name="wantedAt" required value="${esc(v.wantedAt)}"></label>
+      <label>商品名<input name="name" required pattern=".*\\S.*" value="${esc(v.name)}"></label>
+      <label>値段（円）<input type="number" name="price" min="0" step="1" inputmode="numeric" required value="${esc(v.price)}"></label>
+      <label>商品URL（任意）<input type="url" name="url" value="${esc(v.url)}"></label>
+      ${url?`<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">商品ページを開く</a></p>`:''}
+      <label>ほしいと思った理由<textarea name="reason" rows="3">${esc(v.reason)}</textarea></label>
+    </div>
+    <div class="box">
+      <label class="check"><input type="checkbox" name="isBought" ${b?'checked':''}>購入した</label>
+      <fieldset id="buy">
+        <label>購入日<input type="date" name="boughtOn" required value="${esc(b?b.date:now().slice(0,10))}"></label>
+        <label>購入店<input name="shop" value="${esc(b?.shop)}"></label>
+        <label>購入価格（円）<input type="number" name="paid" min="0" step="1" inputmode="numeric" required value="${esc(b?b.price:v.price)}"></label>
+      </fieldset>
+    </div>
+    <p id="msg" role="alert">${loadError}</p>
+    <button class="btn">保存する</button>
+  </form>`;
+  const f=document.getElementById('f'), buy=document.getElementById('buy'), el=f.elements;
+  const toggle=()=>{buy.hidden=buy.disabled=!el.isBought.checked;};
+  toggle();
+  el.isBought.onchange=()=>{ if(!el.paid.value) el.paid.value=el.price.value; toggle(); };
+  f.onsubmit=e=>{
+    e.preventDefault();
+    const record={
+      id:item?item.id:Date.now().toString(36),
+      wantedAt:el.wantedAt.value, name:el.name.value.trim(), price:Number(el.price.value),
+      url:el.url.value.trim(), reason:el.reason.value.trim(),
+      bought:el.isBought.checked?{date:el.boughtOn.value,shop:el.shop.value.trim(),price:Number(el.paid.value)}:null
+    };
+    const next=item?items.map(i=>i.id===item.id?record:i):[...items,record];
+    try{
+      if(!canSave) throw 0;
+      localStorage.setItem(KEY,JSON.stringify(next));
+      items=next;
+      location.hash='';
+    }catch(err){
+      document.getElementById('msg').textContent='保存できませんでした。ダウンロードしたファイルを、通常モードのブラウザで開いてください。';
+    }
+  };
+}
+
+function route(){
+  const h=location.hash.slice(1);
+  const item=items.find(i=>'item-'+i.id===h);
+  if(h==='new') detail(); else if(item) detail(item); else list();
+  scrollTo(0,0);
+}
+addEventListener('hashchange',route);
+route();
+</script>
+</body>
+</html>

@@ -45,6 +45,12 @@ input::-webkit-date-and-time-value{text-align:left;margin:0}
 #del{margin-top:24px}
 .btn:disabled{opacity:.45;cursor:default}
 @media (prefers-color-scheme:dark){.danger{color:#ff8a80}}
+.pick{float:left;width:22px;height:22px;margin:4px 12px 0 0;accent-color:var(--accent)}
+label.item{font-weight:normal;cursor:pointer}
+.selecting h2,.selecting h2~.btn.sub{display:none}
+.bar{display:flex;gap:8px}
+.bar .btn{margin:0;flex:1}
+.del{background:#d92d20;border-color:#d92d20}
 .check{display:flex;gap:10px;align-items:center;margin:0}
 .check input{width:22px;height:22px;margin:0;accent-color:var(--accent)}
 fieldset{border:0;margin:14px 0 0;padding:0}
@@ -57,7 +63,7 @@ a{color:inherit}
 <main id="app"></main>
 <script>
 const KEY='hoshiiList.v1', app=document.getElementById('app');
-let items=[], canSave=true, loadError='', notice='', filter='all', sortKey='wanted', sortDir='desc';
+let items=[], canSave=true, loadError='', notice='', filter='all', sortKey='wanted', sortDir='desc', selecting=false, selected=new Set();
 try{
   const data=JSON.parse(localStorage.getItem(KEY)||'[]');
   if(!Array.isArray(data)) throw 0;
@@ -85,11 +91,12 @@ function list(){
   }[sortKey];
   const options=(list,now)=>list.map(([k,t])=>`<option value="${k}" ${k===now?'selected':''}>${t}</option>`).join('');
   const rows=[...shown].sort((a,b)=>sortDir==='asc'?compare(a,b):compare(b,a)).map(i=>`
-    <a class="item" href="#item-${i.id}">
+    <${selecting?'label':'a href="#item-'+i.id+'"'} class="item">
+      ${selecting?`<input type="checkbox" class="pick" value="${i.id}" ${selected.has(i.id)?'checked':''}>`:''}
       <span class="badge ${i.bought?'':'todo'}">${i.bought?'購入済み':'未購入'}</span>
       <span class="thumb" data-img="${i.id}">${picture(i)}</span>
       <small>${day(i.wantedAt)}</small><b>${esc(i.name)}</b><span class="price">${yen(i.price)}</span>
-    </a>`).join('');
+    </${selecting?'label':'a'}>`).join('');
   app.innerHTML=`<h1>ほしいものリスト</h1>
     <p>${loadError}</p>
     <div class="box total">未購入の合計金額（${unbought.length}件）<strong>${yen(total)}</strong></div>
@@ -98,6 +105,7 @@ function list(){
       <select id="sortKey" aria-label="並び替えの項目">${options([['created','登録順'],['wanted','ほしいと思った日時'],['name','商品名']],sortKey)}</select>
       <select id="sortDir" aria-label="昇順・降順">${options([['asc','昇順'],['desc','降順']],sortDir)}</select>
     </div>
+    ${selecting?'<button class="btn sub" id="pickAll">表示中をすべて選択</button>':items.length?'<button class="btn sub" id="startPick">選択して削除</button>':''}
     ${rows||(items.length?'<p>該当する商品はありません。</p>':'<p>まだ何もありません。ほしいと思ったら、すぐ下のボタンで記録しましょう。</p>')}
     <h2>バックアップ</h2>
     <button class="btn sub" id="exp">バックアップを書き出す</button>
@@ -106,8 +114,8 @@ function list(){
     <p id="msg" role="status">${esc(notice)}</p>
     <h2>一括削除</h2>
     <button class="btn sub danger" id="delBought" ${items.some(i=>i.bought)?'':'disabled'}>購入済みの商品を削除（${items.filter(i=>i.bought).length}件）</button>
-    <button class="btn sub danger" id="delAll" ${items.length?'':'disabled'}>すべての商品を削除（${items.length}件）</button>
-    <a class="btn add" href="#new">＋ ほしいものを登録</a>`;
+    ${selecting?'<div class="add bar"><button class="btn sub" id="cancelPick">キャンセル</button><button class="btn del" id="delPicked"></button></div>':'<a class="btn add" href="#new">＋ ほしいものを登録</a>'}`;
+  app.classList.toggle('selecting',selecting);
   notice='';
   app.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
     const y=scrollY;
@@ -129,6 +137,8 @@ function list(){
       if(!canSave) throw 0;
       localStorage.setItem(KEY,JSON.stringify(next));
       items=next;
+      selecting=false;
+      selected.clear();
       notice=count+'件を削除しました。';
     }catch(err){
       notice='削除できませんでした。';
@@ -137,7 +147,24 @@ function list(){
     scrollTo(0,document.body.scrollHeight);
   };
   document.getElementById('delBought').onclick=()=>removeWhere(i=>!!i.bought,'購入済みの商品');
-  document.getElementById('delAll').onclick=()=>removeWhere(()=>true,'すべての商品');
+  const on=(id,fn)=>{const e=document.getElementById(id); if(e) e.onclick=fn;};
+  const setMode=v=>{const y=scrollY; selecting=v; selected.clear(); list(); scrollTo(0,y);};
+  on('startPick',()=>setMode(true));
+  on('cancelPick',()=>setMode(false));
+  if(selecting){
+    const boxes=[...app.querySelectorAll('.pick')], del=document.getElementById('delPicked');
+    // 削除するのは、表示中でチェックされた商品だけ
+    const picked=()=>new Set(boxes.filter(b=>b.checked).map(b=>b.value));
+    const update=()=>{
+      selected=picked();
+      del.textContent=selected.size+'件を削除';
+      del.disabled=!selected.size;
+    };
+    boxes.forEach(b=>b.onchange=update);
+    on('pickAll',()=>{boxes.forEach(b=>b.checked=true); update();});
+    del.onclick=()=>{ const ids=picked(); removeWhere(i=>ids.has(i.id),'選択した商品'); };
+    update();
+  }
   const file=document.getElementById('file');
   document.getElementById('exp').onclick=exportData;
   document.getElementById('imp').onclick=()=>file.click();
